@@ -1,0 +1,44 @@
+# Reusable secret-scanning workflow (shared across orangewk repos).
+#
+# Runs the gitleaks CLI directly instead of gitleaks/gitleaks-action.
+# Rationale (2026-07-20): the action queries the GitHub API for the repo
+# owner's account type before scanning; when that lookup fails (e.g. the
+# 2026-07-20 GitHub Actions/API incident) it falls back to REQUIRING a
+# license and exits 1 without scanning anything. The CLI has no license
+# path at all, so an API outage cannot fail the scan.
+#
+# Behavior matches the action: full-history scan, repo-root
+# .gitleaks.toml / .gitleaksignore are honored automatically.
+#
+# Caller usage:
+#   jobs:
+#     scan:
+#       uses: orangewk/.github/.github/workflows/gitleaks.yml@main
+
+name: Gitleaks (reusable)
+
+on:
+  workflow_call: {}
+
+permissions:
+  contents: read
+
+jobs:
+  scan:
+    name: Scan for secrets
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout full history
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
+        with:
+          fetch-depth: 0
+
+      - name: Install gitleaks (pinned, checksum-verified)
+        run: |
+          curl -sSfL -o gitleaks.tar.gz \
+            https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz
+          echo "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  gitleaks.tar.gz" | sha256sum -c -
+          tar -xzf gitleaks.tar.gz gitleaks
+
+      - name: Run gitleaks (full history)
+        run: ./gitleaks git --no-banner --redact --exit-code 1 .
